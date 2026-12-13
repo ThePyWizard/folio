@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/fonts/fraunces/opsz.css">
+<link rel="stylesheet" href="/fonts/fraunces/opsz-italic.css">
+<link rel="stylesheet" href="/fonts/literata/opsz.css">
+<link rel="stylesheet" href="/fonts/literata/opsz-italic.css">
+<link rel="stylesheet" href="/fonts/inter/index.css">
 <link rel="stylesheet" href="/styles.css">
 <script src="/vendor/jszip.js"></script>
 <script src="/vendor/epub.js"></script>
@@ -47,6 +49,10 @@
         <option value="author">Author</option>
         <option value="progress">Progress</option>
       </select>
+      <button class="pill-btn" id="export-all" title="Download every highlight as one Markdown file">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export highlights</span>
+      </button>
+      <button class="icon-btn fs-btn" title="Full screen (F)" aria-label="Full screen"></button>
       <button class="icon-btn" id="rescan" title="Rescan folder for new books" aria-label="Rescan folder">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
       </button>
@@ -76,9 +82,13 @@
     <button class="icon-btn" id="r-bm-list" title="Bookmarks" aria-label="Bookmarks">
       <svg viewBox="0 0 24 24"><path d="M6 4h9v13l-4.5-3L6 17z"/><path d="M18 7v14l-4-2.6"/></svg>
     </button>
+    <button class="icon-btn" id="r-hl-list" title="Highlights (H)" aria-label="Highlights">
+      <svg viewBox="0 0 24 24"><path d="m14.5 4.5 5 5L10 19H5v-5z"/><path d="M4 21h16" stroke-opacity=".5"/></svg>
+    </button>
     <button class="icon-btn" id="r-settings-btn" title="Appearance" aria-label="Appearance">
       <svg viewBox="0 0 24 24"><path d="M4 19 9.5 5h1L16 19M6.2 14h7.6"/><path d="M17 19l2.5-6.5h.5L22.5 19M18 17h3.5"/></svg>
     </button>
+    <button class="icon-btn fs-btn" title="Full screen (F)" aria-label="Full screen"></button>
     <button class="done-btn" id="r-complete">
       <svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
       <span>Mark completed</span>
@@ -89,7 +99,7 @@
     <button class="page-zone prev" id="r-prev" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="r-page" id="r-page">
       <div id="epub-view"></div>
-      <div id="pdf-view" hidden><canvas id="pdf-canvas"></canvas></div>
+      <div id="pdf-view" hidden><div id="pdf-pagebox"><canvas id="pdf-canvas"></canvas><div class="textLayer" id="pdf-text"></div><div class="hl-layer" id="pdf-hl"></div></div></div>
       <div class="r-loading" id="r-loading"><span></span>Opening book…</div>
     </div>
     <button class="page-zone next" id="r-next" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -116,6 +126,27 @@
     <div class="drawer-head"><h2>Bookmarks</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
     <ul id="bm-list" class="bm-list"></ul>
   </aside>
+  <aside class="drawer right" id="hl-drawer" aria-label="Highlights">
+    <div class="drawer-head"><h2>Highlights</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <div class="hl-tools">
+      <button class="pill-btn" id="hl-export"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span>Export .md</span></button>
+      <button class="pill-btn" id="hl-copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Copy all</span></button>
+    </div>
+    <ul id="hl-list" class="hl-list"></ul>
+  </aside>
+  <div class="hl-pop" id="hl-pop" hidden>
+    <div class="hl-row">
+      <button class="hl-dot" data-color="yellow" aria-label="Yellow"></button>
+      <button class="hl-dot" data-color="green" aria-label="Green"></button>
+      <button class="hl-dot" data-color="blue" aria-label="Blue"></button>
+      <button class="hl-dot" data-color="pink" aria-label="Pink"></button>
+      <span class="hl-sep"></span>
+      <button class="hl-act" data-act="note" title="Add a note"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></button>
+      <button class="hl-act" data-act="copy" title="Copy text"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
+      <button class="hl-act" data-act="delete" title="Remove highlight"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+    </div>
+    <textarea id="hl-note" rows="3" placeholder="Why does this matter?" hidden></textarea>
+  </div>
   <aside class="popover" id="settings" hidden>
     <div class="set-row">
       <span>Theme</span>

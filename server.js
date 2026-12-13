@@ -41,7 +41,7 @@ function saveState() {
   }, 150);
 }
 function bookState(id) {
-  return (state.books[id] ||= { status: 'unread', progress: 0, location: null, bookmarks: [], lastOpened: null, completedAt: null });
+  return (state.books[id] ||= { status: 'unread', progress: 0, location: null, bookmarks: [], highlights: [], lastOpened: null, completedAt: null });
 }
 
 // ---------- library scan ----------
@@ -216,7 +216,7 @@ const server = http.createServer(async (req, res) => {
       const b = library.get(m[1]); if (!b) return send(res, 404, { error: 'no book' });
       const patch = JSON.parse((await readBody(req)).toString() || '{}');
       const s = bookState(b.id);
-      for (const k of ['location', 'progress', 'status', 'bookmarks', 'lastOpened', 'pageCount']) if (k in patch) s[k] = patch[k];
+      for (const k of ['location', 'progress', 'status', 'bookmarks', 'highlights', 'lastOpened', 'pageCount']) if (k in patch) s[k] = patch[k];
       if (patch.status === 'completed' && !s.completedAt) { s.completedAt = Date.now(); s.progress = Math.max(s.progress || 0, 1); }
       if (patch.status && patch.status !== 'completed') s.completedAt = null;
       if (s.status === 'unread' && (s.progress > 0 || s.lastOpened)) s.status = 'reading';
@@ -235,6 +235,9 @@ const server = http.createServer(async (req, res) => {
       return serveFile(req, res, b.kind === 'epub' ? b.epubPath : path.join(BOOKS_DIR, b.file));
     }
     if ((m = p.match(/^\/covers\/([\w.]+)$/))) return serveFile(req, res, path.join(COVER_DIR, m[1]), { 'Cache-Control': 'max-age=86400' });
+    if ((m = p.match(/^\/fonts\/(literata|fraunces|inter)\/((?:files\/)?[\w.-]+\.(?:css|woff2?))$/))) {
+      return serveFile(req, res, path.join(ROOT, 'node_modules/@fontsource-variable', m[1], m[2]), { 'Cache-Control': 'max-age=604800' });
+    }
     if (p.startsWith('/vendor/')) {
       const map = { 'epub.js': 'epubjs/dist/epub.min.js', 'jszip.js': 'jszip/dist/jszip.min.js', 'pdf.mjs': 'pdfjs-dist/build/pdf.min.mjs', 'pdf.worker.mjs': 'pdfjs-dist/build/pdf.worker.min.mjs' };
       const rel = map[p.slice(8)];
@@ -245,7 +248,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = path.join(ROOT, 'public', p === '/' ? 'index.html' : p);
     if (!file.startsWith(path.join(ROOT, 'public'))) return send(res, 403, { error: 'forbidden' });
-    return serveFile(req, res, file);
+    return serveFile(req, res, file, { 'Cache-Control': 'no-cache' }); // always pick up app updates
   } catch (e) {
     console.error(e);
     send(res, 500, { error: e.message });

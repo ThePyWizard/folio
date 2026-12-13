@@ -13,6 +13,7 @@ const ICON = {
   undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   restart: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
 
@@ -59,9 +60,10 @@ function coverHTML(b) {
 function statusLine(b) {
   const s = b.state;
   if (b.kind === 'unsupported') return ['Can’t open this format', ''];
-  if (s.status === 'completed') return ['Completed', s.completedAt ? new Date(s.completedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''];
+  if (s.status === 'completed') return ['Completed', s.highlights?.length ? `<span class="hl-count" title="Highlights">✎ ${s.highlights.length}</span>` : ''];
   if (!s.progress && !s.lastOpened) return ['Not started', ''];
-  return [`${Math.round((s.progress || 0) * 100)}% read`, s.bookmarks?.length ? `${s.bookmarks.length} ◆` : ''];
+  const hl = s.highlights?.length ? `<span class="hl-count" title="Highlights">✎ ${s.highlights.length}</span>` : '';
+  return [`${Math.round((s.progress || 0) * 100)}% read`, hl];
 }
 
 function filtered() {
@@ -88,7 +90,8 @@ function renderLibrary() {
   const reading = count((b) => b.state.status === 'reading');
   const completed = count((b) => b.state.status === 'completed');
   const marks = books.reduce((n, b) => n + (b.state.bookmarks?.length || 0), 0);
-  $('#stats').innerHTML = [[books.length, 'Books'], [reading, 'Reading'], [completed, 'Completed'], [marks, 'Bookmarks']]
+  const hls = books.reduce((n, b) => n + (b.state.highlights?.length || 0), 0);
+  $('#stats').innerHTML = [[books.length, 'Books'], [reading, 'Reading'], [completed, 'Completed'], [marks, 'Bookmarks'], [hls, 'Highlights']]
     .map(([n, l]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
 
   const counts = { all: books.length, reading, unread: count((b) => b.state.status === 'unread'), bookmarked: count((b) => b.state.bookmarks?.length), completed };
@@ -120,7 +123,7 @@ function renderLibrary() {
       <div class="meta"><h3 class="t" title="${esc(b.title + (b.subtitle ? ': ' + b.subtitle : ''))}">${esc(b.title)}</h3>
       <p class="a">${esc(b.author || '—')}</p>
       <div class="bar"><i style="width:${Math.round((b.state.progress || 0) * 100)}%"></i></div>
-      <div class="sub"><span>${l}</span><span>${r}</span></div></div></article>`;
+      <div class="sub"><span>${l}</span><span>${r}</span></div></div></article>`; // r may hold trusted markup
   }).join('');
   const empty = $('#empty');
   empty.hidden = list.length > 0;
@@ -135,6 +138,7 @@ function openMenu(id, anchor) {
   m.className = 'menu';
   m.innerHTML = `<button data-act="open">${ICON.open} ${b.state.progress ? 'Continue reading' : 'Start reading'}</button>
     <button data-act="${done ? 'uncomplete' : 'complete'}">${done ? ICON.undo + ' Mark as not completed' : ICON.check + ' Mark as completed'}</button>
+    ${b.state.highlights?.length ? `<button data-act="export">${ICON.download} Export highlights (${b.state.highlights.length})</button>` : ''}
     ${b.state.progress ? `<button data-act="restart">${ICON.restart} Start over</button>` : ''}`;
   m.addEventListener('click', async (e) => {
     const act = e.target.closest('button')?.dataset.act; if (!act) return;
@@ -142,6 +146,7 @@ function openMenu(id, anchor) {
     if (act === 'open') return go(`#/read/${id}`);
     if (act === 'complete') { await patchBook(id, { status: 'completed' }); toast(`“${b.title}” marked completed`); }
     if (act === 'uncomplete') await patchBook(id, { status: b.state.progress > 0 && b.state.progress < 1 ? 'reading' : (b.state.lastOpened ? 'reading' : 'unread') });
+    if (act === 'export') return exportBooks([b]);
     if (act === 'restart') await patchBook(id, { location: null, progress: 0, status: 'reading' });
     renderLibrary();
   });
@@ -196,7 +201,7 @@ const prefs = Object.assign({ theme: 'paper', font: 'serif', size: 100, lh: '1.6
   JSON.parse(localStorage.getItem('folio:prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('folio:prefs', JSON.stringify(prefs));
 const THEME_COLORS = { paper: ['#2a241d', '#a8502b'], sepia: ['#4a3720', '#9a4a1e'], sage: ['#26301f', '#3f6a3a'], night: ['#d9d2c5', '#e0956d'] };
-const FONTS = { serif: '"Literata", Georgia, serif', sans: '"Inter", system-ui, sans-serif' };
+const FONTS = { serif: '"Literata Variable", Georgia, serif', sans: '"Inter Variable", system-ui, sans-serif' };
 
 function syncSettingsUI() {
   const R = $('#reader');
@@ -234,7 +239,7 @@ async function openReader(id) {
   $('#r-loading').hidden = false;
   $('#finish-toast').hidden = true;
   syncSettingsUI();
-  R = { id, book: b, bookmarks: [...(b.state.bookmarks || [])], progress: b.state.progress || 0, finishedPrompted: false };
+  R = { id, book: b, bookmarks: [...(b.state.bookmarks || [])], highlights: [...(b.state.highlights || [])], progress: b.state.progress || 0, finishedPrompted: false };
   updateCompleteBtn();
   patchBook(id, { lastOpened: Date.now() });
   try {
@@ -251,6 +256,7 @@ async function closeReader() {
   const s = R; R = null;
   clearTimeout(s.saveT);
   if (s.pending) await patchBook(s.id, s.pending).catch(() => {});
+  hidePop();
   try { s.rendition?.destroy(); s.epub?.destroy(); s.pdf?.destroy(); } catch {}
   $('#epub-view').innerHTML = '';
   $('#pdf-view').hidden = true; $('#epub-view').hidden = false;
@@ -312,9 +318,13 @@ async function openEpub(b) {
     spread: 'auto', minSpreadWidth: 1100, allowScriptedContent: false,
   });
   R.rendition = rendition;
-  rendition.hooks.content.register((contents) => injectEpubStyle(contents.document));
+  rendition.hooks.content.register((contents) => { injectEpubStyle(contents.document); paintContents(contents); });
   rendition.on('keyup', onKey);
   rendition.on('relocated', onRelocated);
+  rendition.on('selected', onEpubSelected);
+  rendition.on('mousedown', () => { if (pop.mode) hidePop(); });
+  rendition.on('mousemove', wakeChrome);
+  rendition.on('click', onEpubClick);
   rendition.themes.fontSize(prefs.size + '%');
 
   await epub.ready;
@@ -324,6 +334,7 @@ async function openEpub(b) {
   R.toc = nav.toc;
   renderToc(nav.toc);
 
+  if (!HAS_CSS_HL) R.highlights.forEach(addOverlayMark);
   await rendition.display(b.state.location || undefined).catch(() => rendition.display());
   $('#r-loading').hidden = true;
 
@@ -347,16 +358,20 @@ function injectEpubStyle(doc) {
   const [fg, accent] = THEME_COLORS[prefs.theme];
   const font = FONTS[prefs.font];
   st.textContent = `
-    @import url("https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;600&display=swap");
+    @import url("${location.origin}/fonts/literata/opsz.css");
+    @import url("${location.origin}/fonts/literata/opsz-italic.css");
+    @import url("${location.origin}/fonts/inter/index.css");
     html, body { background: transparent !important; color: ${fg} !important; }
     body { -webkit-font-smoothing: antialiased; }
     p, li, dd, dt, blockquote, td, th, span, div, h1, h2, h3, h4, h5, h6, em, strong, i, b { color: ${fg} !important; }
     p, li, dd, blockquote, td { line-height: ${prefs.lh} !important; }
     ${font ? `body, p, li, dd, dt, blockquote, td, span, div, em, i, strong, b { font-family: ${font} !important; }
-    h1, h2, h3, h4, h5, h6 { font-family: "Literata", Georgia, serif !important; }` : ''}
+    h1, h2, h3, h4, h5, h6 { font-family: "Literata Variable", Georgia, serif !important; }` : ''}
     a, a * { color: ${accent} !important; }
     img, svg { max-width: 100%; ${prefs.theme === 'night' ? 'filter: brightness(.85);' : ''} }
-    ::selection { background: ${accent}33; }`;
+    ::selection { background: ${accent}33; }
+    ${Object.entries(prefs.theme === 'night' ? HL_NIGHT : HL_COLORS).map(([c, v]) =>
+      `::highlight(folio-${c}) { background-color: ${v}${prefs.theme === 'night' ? '' : 'b3'}; ${prefs.theme === 'night' ? 'color: #17161a;' : ''} }`).join('\n    ')}`;
 }
 
 function restyleEpub() {
@@ -364,6 +379,7 @@ function restyleEpub() {
   const loc = R.rendition.currentLocation()?.start?.cfi;
   R.rendition.getContents().forEach((c) => injectEpubStyle(c.document));
   R.rendition.themes.fontSize(prefs.size + '%');
+  paintEpub();
   if (loc) setTimeout(() => R?.rendition?.display(loc), 60);
 }
 
@@ -382,6 +398,7 @@ function chapterFor(href) {
 function onRelocated(loc) {
   if (!R || !loc?.start) return;
   R.loc = loc;
+  hidePop();
   const ch = chapterFor(loc.start.href);
   $('#r-chapter').textContent = ch || R.book.author || '';
   $$('#toc a').forEach((a) => a.classList.toggle('current', !!ch && a.textContent.trim() === ch));
@@ -468,6 +485,21 @@ async function renderPdfPage() {
   canvas.style.width = viewport.width / dpr + 'px';
   canvas.style.height = viewport.height / dpr + 'px';
   wrap.scrollTop = 0;
+  hidePop();
+  // selectable text layer + highlight marks
+  const box = $('#pdf-pagebox');
+  box.style.setProperty('--total-scale-factor', scale);
+  const tl = $('#pdf-text');
+  tl.replaceChildren();
+  R.textLayer?.cancel?.();
+  try {
+    R.textLayer = new pdfjsLib.TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: page.getViewport({ scale }) });
+    await R.textLayer.render();
+    if (R !== session) return;
+    const end = document.createElement('div'); end.className = 'endOfContent'; tl.append(end);
+    R.pageHasText = tl.textContent.trim().length > 0;
+  } catch (e) { R.pageHasText = false; console.warn('text layer', e); }
+  drawPdfMarks();
   const p = R.pages > 1 ? (R.page - 1) / (R.pages - 1) : 1;
   setProgress(p, `Page ${R.page} of ${R.pages}`);
   $('#r-chapter').textContent = pdfChapter(R.page) || R.book.author || '';
@@ -487,10 +519,17 @@ function next() { if (!R) return; R.rendition ? R.rendition.next() : pdfGoto(R.p
 function prev() { if (!R) return; R.rendition ? R.rendition.prev() : pdfGoto(R.page - 1); }
 function onKey(e) {
   if (!R || e.target.matches?.('input, select, textarea')) return;
+  if (e.target.closest?.('.hl-pop')) return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) { e.preventDefault?.(); next(); }
   else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) { e.preventDefault?.(); prev(); }
-  else if (e.key === 'Escape') { if (panelsOpen()) closePanels(); else go('#/'); }
+  else if (e.key === 'Escape') {
+    if (pop.mode) hidePop();
+    else if (panelsOpen()) closePanels();
+    else if (!isFs()) go('#/'); // in full screen the browser uses Esc to leave full screen
+  }
   else if (e.key.toLowerCase() === 'b' && !e.ctrlKey && !e.metaKey) toggleBookmark();
+  else if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && e.view && e.view !== window) toggleFullscreen();
+  else if (e.key.toLowerCase() === 'h' && !e.ctrlKey && !e.metaKey) { renderHighlights(); openDrawer('#hl-drawer'); }
 }
 document.addEventListener('keydown', (e) => { if (!$('#reader').hidden) onKey(e); });
 $('#r-next').addEventListener('click', next);
@@ -610,6 +649,352 @@ $('#bm-list').addEventListener('click', async (e) => {
 });
 $('#r-bm-toggle').addEventListener('click', toggleBookmark);
 
+// ---------------------------------------------------------------- highlights
+const HL_COLORS = { yellow: '#f6d860', green: '#a8d5a2', blue: '#9fd0ea', pink: '#f5b3c4' };
+const HL_NIGHT = { yellow: '#e8c94f', green: '#8fc488', blue: '#86bedb', pink: '#e79cb0' };
+const pop = { mode: null, pending: null, id: null };
+const newId = () => Math.random().toString(36).slice(2, 10);
+const cleanText = (t) => (t || '').replace(/\s+/g, ' ').trim();
+
+function showPop(rect, mode, color) {
+  const el = $('#hl-pop');
+  el.dataset.mode = mode;
+  pop.mode = mode;
+  $$('.hl-dot', el).forEach((d) => d.classList.toggle('on', d.dataset.color === color));
+  const note = $('#hl-note');
+  const h = pop.id && R?.highlights.find((x) => x.id === pop.id);
+  note.value = h?.note || '';
+  note.hidden = !h?.note;
+  el.hidden = false;
+  // place above the selection, flip below if there's no room
+  const w = el.offsetWidth, hgt = el.offsetHeight;
+  let x = rect.left + rect.width / 2 - w / 2;
+  let y = rect.top - hgt - 10;
+  if (y < 60) y = rect.bottom + 10;
+  x = Math.max(10, Math.min(x, innerWidth - w - 10));
+  el.style.left = x + 'px'; el.style.top = Math.min(y, innerHeight - hgt - 10) + 'px';
+}
+function hidePop() {
+  $('#hl-pop').hidden = true;
+  pop.mode = null; pop.pending = null; pop.id = null;
+}
+
+async function saveHighlights() {
+  if (!R) return;
+  await patchBook(R.id, { highlights: R.highlights });
+  if ($('#hl-drawer').classList.contains('open')) renderHighlights();
+}
+
+// ---- EPUB
+function epubRect(cfi) {
+  try {
+    const range = R.rendition.getRange(cfi);
+    const frame = range.startContainer.ownerDocument.defaultView.frameElement;
+    const f = frame.getBoundingClientRect();
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1);
+    const first = rects[0] || range.getBoundingClientRect();
+    return { left: f.left + first.left, top: f.top + first.top, width: first.width, height: first.height, bottom: f.top + first.bottom };
+  } catch { return null; }
+}
+// Highlights are painted inside the book page with the CSS Custom Highlight API, so they
+// reflow with the text. Browsers without it fall back to epub.js's SVG overlay.
+const HAS_CSS_HL = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight === 'function';
+
+function paintContents(contents) {
+  if (!R || !HAS_CSS_HL) return;
+  const win = contents.window, doc = contents.document;
+  if (!win?.CSS?.highlights) return;
+  const groups = {};
+  const ranges = [];
+  for (const h of R.highlights) {
+    if (!h.cfi) continue;
+    try {
+      if (new ePub.CFI(h.cfi).spinePos !== contents.sectionIndex) continue;
+      const range = contents.range(h.cfi);
+      if (!range || range.collapsed) continue;
+      (groups[h.color] ||= []).push(range);
+      ranges.push({ id: h.id, range });
+    } catch {}
+  }
+  for (const c of Object.keys(HL_COLORS)) {
+    if (groups[c]) win.CSS.highlights.set(`folio-${c}`, new win.Highlight(...groups[c]));
+    else win.CSS.highlights.delete(`folio-${c}`);
+  }
+  doc.__folioRanges = ranges;
+}
+function paintEpub() {
+  if (!R?.rendition) return;
+  if (HAS_CSS_HL) R.rendition.getContents().forEach(paintContents);
+  else { R.highlights.forEach((h) => { removeOverlayMark(h); addOverlayMark(h); }); }
+}
+const addEpubMark = () => paintEpub();
+const removeEpubMark = (h) => { if (HAS_CSS_HL) paintEpub(); else removeOverlayMark(h); };
+
+// a plain click on highlighted words opens the highlight editor
+function onEpubClick(e) {
+  if (!R || !HAS_CSS_HL) return;
+  const doc = e.target?.ownerDocument || e.view?.document;
+  if (!doc?.__folioRanges?.length) return;
+  const sel = doc.getSelection();
+  if (sel && !sel.isCollapsed) return;
+  let node, offset;
+  if (doc.caretPositionFromPoint) { const p = doc.caretPositionFromPoint(e.clientX, e.clientY); node = p?.offsetNode; offset = p?.offset; }
+  else if (doc.caretRangeFromPoint) { const r = doc.caretRangeFromPoint(e.clientX, e.clientY); node = r?.startContainer; offset = r?.startOffset; }
+  if (!node) return;
+  const hit = doc.__folioRanges.find(({ range }) => { try { return range.isPointInRange(node, offset); } catch { return false; } });
+  if (hit) openExisting(hit.id);
+}
+
+function addOverlayMark(h) {
+  const night = prefs.theme === 'night';
+  try {
+    R.rendition.annotations.highlight(h.cfi, { id: h.id }, () => openExisting(h.id), 'folio-hl',
+      { fill: HL_COLORS[h.color] || HL_COLORS.yellow, 'fill-opacity': night ? '0.35' : '0.5', 'mix-blend-mode': night ? 'normal' : 'multiply' });
+  } catch (e) { console.warn('mark', e); }
+}
+function removeOverlayMark(h) { try { R.rendition.annotations.remove(h.cfi, 'highlight'); } catch {} }
+
+function onEpubSelected(cfiRange, contents) {
+  if (!R) return;
+  let text = '';
+  try { text = cleanText(contents.window.getSelection().toString()); } catch {}
+  if (!text) return;
+  pop.pending = { cfi: cfiRange, text, contents };
+  pop.id = null;
+  const rect = epubRect(cfiRange);
+  if (rect) showPop(rect, 'new', null);
+}
+
+// ---- PDF
+function drawPdfMarks() {
+  const layer = $('#pdf-hl');
+  layer.replaceChildren();
+  if (!R?.pdf) return;
+  for (const h of R.highlights.filter((x) => x.page === R.page)) {
+    for (const [x, y, w, hh] of h.rects) {
+      const i = document.createElement('i');
+      Object.assign(i.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: hh * 100 + '%', background: HL_COLORS[h.color] });
+      i.dataset.hl = h.id;
+      layer.append(i);
+    }
+  }
+}
+$('#pdf-hl').addEventListener('click', (e) => { const i = e.target.closest('[data-hl]'); if (i) { e.stopPropagation(); openExisting(i.dataset.hl, i.getBoundingClientRect()); } });
+
+// while dragging, a full-size layer under the spans stops the selection from jumping to the page end
+$('#pdf-text').addEventListener('mousedown', () => $('#pdf-text').classList.add('selecting'));
+document.addEventListener('mouseup', (e) => {
+  $('#pdf-text').classList.remove('selecting');
+  if (!R?.pdf || e.target.closest('.hl-pop')) return;
+  setTimeout(() => {
+    const sel = getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const tl = $('#pdf-text');
+    if (!tl.contains(range.commonAncestorContainer)) return;
+    const text = cleanText(sel.toString());
+    if (!text) return;
+    const box = $('#pdf-pagebox').getBoundingClientRect();
+    // keep line boxes, drop duplicates/tiny fragments, store as fractions of the page
+    const rects = [];
+    // measure only the text inside the selection, span by span (whole-range rects include stray empty boxes)
+    const parts = [];
+    for (const span of tl.querySelectorAll('span')) {
+      if (!span.textContent.trim() || !range.intersectsNode(span)) continue;
+      const node = span.firstChild; if (!node) continue;
+      const r = document.createRange();
+      r.selectNodeContents(node);
+      if (span.contains(range.startContainer)) r.setStart(range.startContainer, range.startOffset);
+      if (span.contains(range.endContainer)) r.setEnd(range.endContainer, range.endOffset);
+      parts.push(...r.getClientRects());
+    }
+    for (const r of parts) {
+      if (r.width < 2 || r.height < 2) continue;
+      const v = [(r.left - box.left) / box.width, (r.top - box.top) / box.height, r.width / box.width, r.height / box.height].map((n) => +n.toFixed(4));
+      if (!rects.some((o) => Math.abs(o[0] - v[0]) < .002 && Math.abs(o[1] - v[1]) < .002)) rects.push(v);
+    }
+    if (!rects.length) return;
+    pop.pending = { page: R.page, text, rects };
+    pop.id = null;
+    const b = range.getBoundingClientRect();
+    showPop(b, 'new', null);
+  }, 10);
+});
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('.hl-pop, .hl-layer') && pop.mode) hidePop();
+});
+
+// ---- shared create / edit
+function openExisting(id, rect) {
+  const h = R?.highlights.find((x) => x.id === id);
+  if (!h) return;
+  pop.pending = null; pop.id = id;
+  rect ||= R.pdf ? null : epubRect(h.cfi);
+  if (!rect) {
+    const m = $(`#pdf-hl [data-hl="${id}"]`);
+    rect = m ? m.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0, bottom: innerHeight / 2 };
+  }
+  showPop(rect, 'edit', h.color);
+}
+
+async function createFromPending(color) {
+  const p = pop.pending;
+  if (!p || !R) return null;
+  const h = { id: newId(), color, text: p.text, note: '', created: Date.now(), progress: R.progress };
+  if (R.pdf) Object.assign(h, { page: p.page, rects: p.rects, chapter: pdfChapter(p.page) });
+  else {
+    Object.assign(h, { cfi: p.cfi, chapter: chapterFor(R.loc?.start?.href) });
+    if (R.locReady) h.progress = R.epub.locations.percentageFromCfi(p.cfi) || R.progress;
+    try { p.contents.window.getSelection().removeAllRanges(); } catch {}
+  }
+  if (R.pdf) getSelection().removeAllRanges();
+  R.highlights.push(h);
+  sortHighlights();
+  R.pdf ? drawPdfMarks() : addEpubMark(h);
+  pop.pending = null; pop.id = h.id;
+  await saveHighlights();
+  return h;
+}
+function sortHighlights() {
+  const C = window.ePub ? new ePub.CFI() : null;
+  R.highlights.sort((a, b) => {
+    if (a.page || b.page) return (a.page - b.page) || (a.rects?.[0]?.[1] - b.rects?.[0]?.[1]) || 0;
+    try { return C.compare(a.cfi, b.cfi); } catch { return (a.progress || 0) - (b.progress || 0); }
+  });
+}
+
+$('#hl-pop').addEventListener('mousedown', (e) => { if (!e.target.closest('textarea')) e.preventDefault(); }); // keep the selection
+$('#hl-pop').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  const dot = e.target.closest('.hl-dot');
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (dot) {
+    const color = dot.dataset.color;
+    if (pop.mode === 'new') { await createFromPending(color); hidePop(); toast('Highlighted'); return; }
+    const h = R.highlights.find((x) => x.id === pop.id); if (!h) return;
+    h.color = color;
+    if (R.pdf) drawPdfMarks(); else { removeEpubMark(h); addEpubMark(h); }
+    $$('.hl-dot').forEach((d) => d.classList.toggle('on', d.dataset.color === color));
+    await saveHighlights();
+    return;
+  }
+  if (act === 'copy') {
+    const text = pop.pending?.text || R.highlights.find((x) => x.id === pop.id)?.text || '';
+    await navigator.clipboard.writeText(text).catch(() => {});
+    toast('Copied'); hidePop(); return;
+  }
+  if (act === 'delete') {
+    const h = R.highlights.find((x) => x.id === pop.id); if (!h) return;
+    R.highlights = R.highlights.filter((x) => x !== h);
+    R.pdf ? drawPdfMarks() : removeEpubMark(h);
+    hidePop(); await saveHighlights(); toast('Highlight removed'); return;
+  }
+  if (act === 'note') {
+    if (pop.mode === 'new') { await createFromPending('yellow'); $('#hl-pop').dataset.mode = pop.mode = 'edit'; $$('.hl-dot').forEach((d) => d.classList.toggle('on', d.dataset.color === 'yellow')); }
+    const note = $('#hl-note');
+    note.hidden = false; note.focus();
+  }
+});
+const noteEl = $('#hl-note');
+async function saveNote() {
+  const h = R?.highlights.find((x) => x.id === pop.id);
+  if (!h || h.note === noteEl.value.trim()) return;
+  h.note = noteEl.value.trim();
+  await saveHighlights();
+}
+noteEl.addEventListener('input', () => { clearTimeout(saveNote.t); saveNote.t = setTimeout(saveNote, 500); });
+noteEl.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveNote(); hidePop(); toast('Note saved'); }
+  if (e.key === 'Escape') { saveNote(); hidePop(); }
+});
+noteEl.addEventListener('blur', saveNote);
+
+// ---- drawer
+function whereLabel(h) { return h.page ? `p. ${h.page}` : `${Math.round((h.progress || 0) * 100)}%`; }
+function renderHighlights() {
+  const list = $('#hl-list');
+  const hs = R?.highlights || [];
+  $('#hl-export').disabled = $('#hl-copy').disabled = !hs.length;
+  if (!hs.length) {
+    const scanned = R?.pdf && R.pageHasText === false;
+    list.innerHTML = `<li class="bm-empty">${scanned
+      ? 'This page is a scanned image, so there is no text to select. Highlighting works on pages with real text.'
+      : 'No highlights yet.<br>Select any passage and pick a colour.'}</li>`;
+    return;
+  }
+  let lastCh = null;
+  list.innerHTML = hs.map((h) => {
+    const head = (h.chapter || '') !== lastCh && h.chapter ? `<li class="hl-ch">${esc(h.chapter)}</li>` : '';
+    lastCh = h.chapter || '';
+    return `${head}<li class="hl-item" data-hl="${h.id}" style="--c:${HL_COLORS[h.color]}">
+      <blockquote>${esc(h.text)}</blockquote>
+      ${h.note ? `<p class="hl-n">${esc(h.note)}</p>` : ''}
+      <p class="hl-w">${whereLabel(h)} · ${new Date(h.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</p>
+      <button class="icon-btn bm-del" data-del="${h.id}" aria-label="Delete highlight">${ICON.x}</button></li>`;
+  }).join('');
+}
+$('#hl-list').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    e.stopPropagation();
+    const h = R.highlights.find((x) => x.id === del.dataset.del);
+    R.highlights = R.highlights.filter((x) => x !== h);
+    R.pdf ? drawPdfMarks() : removeEpubMark(h);
+    await saveHighlights(); renderHighlights();
+    return;
+  }
+  const li = e.target.closest('.hl-item'); if (!li) return;
+  const h = R.highlights.find((x) => x.id === li.dataset.hl);
+  closePanels();
+  if (h.page) pdfGoto(h.page); else R.rendition.display(h.cfi);
+});
+$('#r-hl-list').addEventListener('click', () => { renderHighlights(); openDrawer('#hl-drawer'); });
+
+// ---- export
+function bookMarkdown(b, hs) {
+  const lines = [`# ${b.title}${b.subtitle ? ': ' + b.subtitle : ''}`, ''];
+  if (b.author) lines.push(`*${b.author}*`, '');
+  lines.push(`${hs.length} highlight${hs.length === 1 ? '' : 's'} · exported ${new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}`, '');
+  let lastCh = null;
+  for (const h of hs) {
+    if ((h.chapter || '') !== lastCh) { lastCh = h.chapter || ''; if (lastCh) lines.push(`## ${lastCh}`, ''); }
+    lines.push(`> ${h.text}`, '');
+    if (h.note) lines.push(`**Note:** ${h.note}`, '');
+    lines.push(`<sub>${whereLabel(h)} · ${h.color}</sub>`, '');
+  }
+  return lines.join('\n');
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'book';
+function exportBooks(list) {
+  const withHl = list.filter((b) => b.state.highlights?.length);
+  if (!withHl.length) return toast('No highlights to export yet');
+  if (withHl.length === 1) {
+    const b = withHl[0];
+    download(`${slug(b.title)}-highlights.md`, bookMarkdown(b, b.state.highlights));
+  } else {
+    const total = withHl.reduce((n, b) => n + b.state.highlights.length, 0);
+    const md = [`# My highlights`, '', `${total} highlights from ${withHl.length} books`, '', '---', '',
+      withHl.map((b) => bookMarkdown(b, b.state.highlights).replace(/^# /, '## ').replace(/\n## /g, '\n### ')).join('\n---\n\n')].join('\n');
+    download(`folio-highlights-${new Date().toISOString().slice(0, 10)}.md`, md);
+  }
+  toast('Highlights exported');
+}
+$('#hl-export').addEventListener('click', () => { const b = books.find((x) => x.id === R?.id); if (b) exportBooks([b]); });
+$('#hl-copy').addEventListener('click', async () => {
+  const b = books.find((x) => x.id === R?.id); if (!b?.state.highlights?.length) return;
+  await navigator.clipboard.writeText(bookMarkdown(b, b.state.highlights)).catch(() => {});
+  toast('All highlights copied as Markdown');
+});
+$('#export-all').addEventListener('click', () => exportBooks(books));
+
 // ---------------------------------------------------------------- panels
 function panelsOpen() { return $$('.drawer.open').length || !$('#settings').hidden; }
 function closePanels() {
@@ -644,7 +1029,48 @@ $('#pdf-fit').addEventListener('click', (e) => { const b = e.target.closest('but
 $('#z-down').addEventListener('click', () => { prefs.zoom = Math.max(0.5, +(prefs.zoom - 0.1).toFixed(2)); savePrefs(); syncSettingsUI(); renderPdfPage(); });
 $('#z-up').addEventListener('click', () => { prefs.zoom = Math.min(3, +(prefs.zoom + 0.1).toFixed(2)); savePrefs(); syncSettingsUI(); renderPdfPage(); });
 
+// ---------------------------------------------------------------- full screen
+// In full screen the reader's top and bottom bars fade away while you read and come back when the mouse moves.
+const FS_ICON = {
+  enter: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  exit: '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+};
+const isFs = () => !!document.fullscreenElement;
+async function toggleFullscreen() {
+  try {
+    if (isFs()) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch { toast('Full screen isn’t available here'); }
+}
+function syncFullscreen() {
+  const on = isFs();
+  document.body.classList.toggle('fullscreen', on);
+  $$('.fs-btn').forEach((b) => { b.innerHTML = on ? FS_ICON.exit : FS_ICON.enter; b.title = on ? 'Exit full screen (F)' : 'Full screen (F)'; b.setAttribute('aria-label', b.title); });
+  wakeChrome();
+  if (R?.pdf) setTimeout(renderPdfPage, 120);
+}
+let chromeT;
+function wakeChrome() {
+  const el = $('#reader');
+  el.classList.toggle('chrome-hidden', false);
+  clearTimeout(chromeT);
+  if (!isFs()) return;
+  chromeT = setTimeout(() => {
+    if (panelsOpen() || pop.mode || el.matches(':has(.r-top:hover, .r-bottom:hover)')) return wakeChrome();
+    el.classList.add('chrome-hidden');
+  }, 2500);
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+document.addEventListener('mousemove', wakeChrome, { passive: true });
+$$('.fs-btn').forEach((b) => b.addEventListener('click', toggleFullscreen));
+document.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches?.('input, textarea, select')) return;
+  toggleFullscreen();
+});
+
 // ---------------------------------------------------------------- boot
+syncFullscreen();
 syncSettingsUI();
 await loadLibrary();
 route();
