@@ -520,8 +520,9 @@ function prev() { if (!R) return; R.rendition ? R.rendition.prev() : pdfGoto(R.p
 function onKey(e) {
   if (!R || e.target.matches?.('input, select, textarea')) return;
   if (e.target.closest?.('.hl-pop')) return;
-  if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) { e.preventDefault?.(); next(); }
-  else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) { e.preventDefault?.(); prev(); }
+  const letter = !e.ctrlKey && !e.metaKey && !e.altKey ? e.key.toLowerCase() : '';
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey) || letter === 'd') { e.preventDefault?.(); next(); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey) || letter === 'a') { e.preventDefault?.(); prev(); }
   else if (e.key === 'Escape') {
     if (pop.mode) hidePop();
     else if (panelsOpen()) closePanels();
