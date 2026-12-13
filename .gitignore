@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+
+# local reading data (progress, bookmarks, covers, converted books)
+.reader/
+
+# the books themselves stay on your machine
+*.epub
+*.pdf
+*.azw
+*.azw3
+*.mobi
+
+# tool caches
+.impeccable/hook.cache.json

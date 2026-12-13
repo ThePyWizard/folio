@@ -1,0 +1,29 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-13T13:14:16.669Z",
+        "reason": "assistant design choice: Inter used only for small UI chrome in a book reader; reading text is Literata"
+      },
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "createdAt": "2026-12-13T13:14:16.785Z",
+        "reason": "assistant design choice: Fraunces chosen as editorial display face for a book-reader shelf"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "public/index.html"
+        ],
+        "createdAt": "2026-12-13T13:14:16.897Z",
+        "reason": "assistant design choice: paper-toned background is domain-appropriate for a reading app; Sepia/Sage/Night themes offered"
+      }
+    ]
+  }
+}

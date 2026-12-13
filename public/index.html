@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<script src="/vendor/jszip.js"></script>
+<script src="/vendor/epub.js"></script>
+</head>
+<body>
+
+<!-- ============ LIBRARY ============ -->
+<main id="library" class="view">
+  <header class="lib-head">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">❦</span>
+      <div>
+        <h1>Folio</h1>
+        <p class="tagline">A quiet shelf for the books you keep.</p>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+  </header>
+
+  <section id="continue" class="continue" hidden></section>
+
+  <nav class="shelf-bar">
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-filter="all" class="on">All</button>
+      <button role="tab" data-filter="reading">Reading</button>
+      <button role="tab" data-filter="unread">Not started</button>
+      <button role="tab" data-filter="bookmarked">Bookmarked</button>
+      <button role="tab" data-filter="completed">Completed</button>
+    </div>
+    <div class="shelf-tools">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="search" type="search" placeholder="Search title or author" autocomplete="off">
+      </label>
+      <select id="sort" aria-label="Sort">
+        <option value="recent">Recently read</option>
+        <option value="title">Title</option>
+        <option value="author">Author</option>
+        <option value="progress">Progress</option>
+      </select>
+      <button class="icon-btn" id="rescan" title="Rescan folder for new books" aria-label="Rescan folder">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
+    </div>
+  </nav>
+
+  <section id="grid" class="grid" aria-live="polite"></section>
+  <p id="empty" class="empty" hidden></p>
+</main>
+
+<!-- ============ READER ============ -->
+<div id="reader" class="view reader" hidden>
+  <header class="r-top">
+    <button class="icon-btn" id="r-back" title="Back to shelf (Esc)" aria-label="Back to shelf">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="icon-btn" id="r-toc-btn" title="Contents" aria-label="Contents">
+      <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></svg>
+    </button>
+    <div class="r-title">
+      <strong id="r-title"></strong>
+      <span id="r-chapter"></span>
+    </div>
+    <button class="icon-btn" id="r-bm-toggle" title="Bookmark this page (B)" aria-label="Bookmark this page">
+      <svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg>
+    </button>
+    <button class="icon-btn" id="r-bm-list" title="Bookmarks" aria-label="Bookmarks">
+      <svg viewBox="0 0 24 24"><path d="M6 4h9v13l-4.5-3L6 17z"/><path d="M18 7v14l-4-2.6"/></svg>
+    </button>
+    <button class="icon-btn" id="r-settings-btn" title="Appearance" aria-label="Appearance">
+      <svg viewBox="0 0 24 24"><path d="M4 19 9.5 5h1L16 19M6.2 14h7.6"/><path d="M17 19l2.5-6.5h.5L22.5 19M18 17h3.5"/></svg>
+    </button>
+    <button class="done-btn" id="r-complete">
+      <svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+      <span>Mark completed</span>
+    </button>
+  </header>
+
+  <div class="r-stage" id="r-stage">
+    <button class="page-zone prev" id="r-prev" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="r-page" id="r-page">
+      <div id="epub-view"></div>
+      <div id="pdf-view" hidden><canvas id="pdf-canvas"></canvas></div>
+      <div class="r-loading" id="r-loading"><span></span>Opening book…</div>
+    </div>
+    <button class="page-zone next" id="r-next" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </div>
+
+  <footer class="r-bottom">
+    <span id="r-pos" class="r-pos"></span>
+    <input type="range" id="r-slider" min="0" max="1000" value="0" aria-label="Position in book">
+    <span id="r-pct" class="r-pct">0%</span>
+  </footer>
+
+  <div class="finish-toast" id="finish-toast" hidden>
+    <span>You reached the end.</span>
+    <button id="finish-yes">Mark as completed</button>
+    <button class="ghost" id="finish-no">Not yet</button>
+  </div>
+
+  <!-- Drawers -->
+  <aside class="drawer left" id="toc-drawer" aria-label="Contents">
+    <div class="drawer-head"><h2>Contents</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <ol id="toc" class="toc"></ol>
+  </aside>
+  <aside class="drawer right" id="bm-drawer" aria-label="Bookmarks">
+    <div class="drawer-head"><h2>Bookmarks</h2><button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <ul id="bm-list" class="bm-list"></ul>
+  </aside>
+  <aside class="popover" id="settings" hidden>
+    <div class="set-row">
+      <span>Theme</span>
+      <div class="swatches" id="themes">
+        <button data-theme="paper" title="Paper"></button>
+        <button data-theme="sepia" title="Sepia"></button>
+        <button data-theme="sage" title="Sage"></button>
+        <button data-theme="night" title="Night"></button>
+      </div>
+    </div>
+    <div class="set-row epub-only">
+      <span>Type</span>
+      <div class="seg" id="fonts">
+        <button data-font="serif">Serif</button>
+        <button data-font="sans">Sans</button>
+        <button data-font="original">Book</button>
+      </div>
+    </div>
+    <div class="set-row epub-only">
+      <span>Size</span>
+      <div class="stepper"><button id="fs-down" aria-label="Smaller">A−</button><output id="fs-val">100%</output><button id="fs-up" aria-label="Larger">A+</button></div>
+    </div>
+    <div class="set-row epub-only">
+      <span>Spacing</span>
+      <div class="seg" id="spacing">
+        <button data-lh="1.45">Tight</button>
+        <button data-lh="1.65">Normal</button>
+        <button data-lh="1.9">Airy</button>
+      </div>
+    </div>
+    <div class="set-row epub-only">
+      <span>Layout</span>
+      <div class="seg" id="layout">
+        <button data-flow="paginated">Pages</button>
+        <button data-flow="scrolled">Scroll</button>
+      </div>
+    </div>
+    <div class="set-row pdf-only">
+      <span>Zoom</span>
+      <div class="stepper"><button id="z-down" aria-label="Zoom out">−</button><output id="z-val">Fit</output><button id="z-up" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="set-row pdf-only">
+      <span>Fit</span>
+      <div class="seg" id="pdf-fit">
+        <button data-fit="page">Page</button>
+        <button data-fit="width">Width</button>
+      </div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
